@@ -1,0 +1,17 @@
+# ============ 第一步：PDF 提取 ============
+pymupdf>=1.24
+pdfplumber>=0.11
+
+# ============ 第二步：切块 ============
+# 切块是纯 Python 文本处理，无额外依赖
+
+# ============ 第三步：双索引 ============
+numpy>=1.26
+jieba>=0.42
+
+# 向量化。torch 装 CPU 版即可（比默认 CUDA 版小得多）：
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# 注意：不要装 sentence-transformers —— 它会强制联网校验 HuggingFace，
+#      而本机 HF 不可达。直接用 transformers 的 local_files_only 读本地权重。
+torch>=2.0
+transformers>=4.40

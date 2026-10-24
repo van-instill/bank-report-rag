@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>作业A · 一页结论</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #1a1a1a; line-height: 1.6; font-size: 13px; margin: 0;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #c62828; }
+  .sub { color: #666; font-size: 12px; margin-bottom: 14px; }
+  h2 { font-size: 15px; margin: 16px 0 6px; border-left: 4px solid #c62828; padding-left: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border: 1px solid #ddd; padding: 5px 8px; text-align: left; }
+  th { background: #f7f7f7; }
+  .ok { color: #1a7f37; font-weight: 700; }
+  .bad { color: #c62828; font-weight: 700; }
+  .box { background: #fafafa; border: 1px solid #eee; border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+  .concl { background: #fdeaea; border-left: 4px solid #c62828; padding: 10px 14px; font-size: 14px; font-weight: 600; margin-top: 14px; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+</style>
+</head>
+<body>
+
+<h1>作业 A 结论：同一批财报，什么题该建库，什么题会翻车</h1>
+<div class="sub">42 份 A 股银行年报（14 家 × 3 年）· BM25 + 向量双路检索 · DeepSeek 生成 · 10 题评估（7 对 3 错）</div>
+
+<h2>一、结果总览</h2>
+<table>
+  <tr><th>#</th><th>题型</th><th>问题</th><th>结果</th></tr>
+  <tr><td>1-3</td><td>单公司精确指标</td><td>招行不良率 / 工行净利润 / 中信拨备覆盖率</td><td class="ok">全对</td></tr>
+  <tr><td>4</td><td>表格还原</td><td>招行营业收入与营业利润</td><td class="ok">对（两数均准，口径正确）</td></tr>
+  <tr><td>5</td><td>年份对比</td><td>建行 2024 vs 2023 不良率</td><td class="ok">对</td></tr>
+  <tr><td>6</td><td>跨公司①</td><td>工行/建行/农行谁不良率最高</td><td class="ok">对（并诚实指出并列）</td></tr>
+  <tr><td>7</td><td>跨公司②</td><td>招行 vs 兴业净息差谁高</td><td class="bad">错（同义词召回失败）</td></tr>
+  <tr><td>8</td><td>困难题</td><td>民生银行「去年」赚钱能力</td><td class="bad">错（口语+相对时间词）</td></tr>
+  <tr><td>9</td><td>困难题</td><td>平安银行不良率（不在语料）</td><td class="ok">对（诚实拒绝）</td></tr>
+  <tr><td>10</td><td>跨公司③</td><td>14 家资产规模最大</td><td class="bad">错（跨全库排序超能力）</td></tr>
+</table>
+
+<h2>二、哪类题答得好，为什么</h2>
+<ul>
+  <li><b>精确取数题最稳</b>：「某行某指标是多少」。术语（不良贷款率、拨备覆盖率、净利润）在年报里是标准词，BM25 字面命中就是硬命中，向量再兜底，答案又快又准。</li>
+  <li><b>表格还原成功</b>：无框线三张主表靠坐标对齐还原成「科目|本期|上期」，模型能正确取「本集团」合并口径而非「本行」口径，数字不错位。</li>
+  <li><b>年份识别可靠</b>：显式年份（2024/2023）能正确转成掩码，跨年对比准确。</li>
+  <li><b>不编造</b>：遇到语料没有的内容（平安银行）或资料不足，会诚实说「无法确定」。</li>
+</ul>
+
+<h2>三、哪类翻车，为什么</h2>
+<div class="box">
+  <b>① 同义不同词（第 7 题）</b>：招行写「净利息收益率 1.98%」，兴业写「净息差 1.82%」。问「净息差」时 BM25 只召回兴业，向量也没跨过这对专业同义词 → 误判「无法比较」。<br>
+  <span style="color:#666">这恰恰是当初上双路检索想解决的场景，但专业术语同义词两路都没兜住，说明还缺一份「术语同义词表」。</span>
+</div>
+<div class="box">
+  <b>② 口语 + 相对时间词（第 8 题）</b>：「去年」识别不了年份，「赚钱能力」太口语化，召回的是审计责任/行长致辞等无关块。<br>
+  <span style="color:#666">检索式 RAG 对「规范术语」敏感，对「口语重述」乏力，需要 query 改写或让 LLM 先理解。</span>
+</div>
+<div class="box">
+  <b>③ 跨全库聚合排序（第 10 题）</b>：「14 家里谁资产最大」要跨 14 家取数再排序，单次 top-8 检索覆盖不了。<br>
+  <span style="color:#666">检索式 RAG 擅长「找依据」，不擅长「全库聚合」，这类题应预先结构化抽取成表再答。</span>
+</div>
+
+<div class="concl">
+  一句话结论：同一批财报，「哪家哪指标是多少」这类精确取数题适合建库检索——术语命中即准、答案带出处；「跨全库排序」「口语相对时间」这类题检索式 RAG 会翻车，前者该预先结构化，后者该让模型改写问题，而不是硬靠检索。
+</div>
+
+</body>
+</html>

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>银行年报 RAG 问答 · 答案带出处</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1a1a1a; --sub: #6b7280;
+    --line: #e5e7eb; --accent: #c62828; --accent-soft: #fdeaea;
+    --chip: #eef2f7; --code-bg: #f6f8fa; --link: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111318; --card: #1a1d24; --text: #e8e8ea; --sub: #9aa0ab;
+      --line: #2a2e38; --accent: #ef5350; --accent-soft: #3a2020;
+      --chip: #232833; --code-bg: #161a22; --link: #ef5350;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 80px; }
+  header h1 { font-size: 22px; margin: 0 0 6px; }
+  header p { color: var(--sub); margin: 0 0 20px; font-size: 14px; }
+
+  .searchbar {
+    display: flex; gap: 10px; margin-bottom: 8px;
+  }
+  #q {
+    flex: 1; padding: 14px 16px; font-size: 15px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--text); outline: none;
+  }
+  #q:focus { border-color: var(--accent); }
+  #ask {
+    padding: 0 24px; font-size: 15px; border: none; border-radius: 10px;
+    background: var(--accent); color: #fff; cursor: pointer; font-weight: 600;
+  }
+  #ask:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { color: var(--sub); font-size: 12px; margin-bottom: 24px; }
+
+  .status { color: var(--sub); font-size: 13px; min-height: 20px; margin: 8px 0; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 20px 22px; margin-bottom: 18px;
+  }
+  .q-label { font-size: 13px; color: var(--sub); margin-bottom: 6px; }
+  .q-text { font-size: 16px; font-weight: 600; margin-bottom: 14px; }
+
+  .answer { font-size: 15px; white-space: pre-wrap; word-break: break-word; }
+  .answer .ref {
+    display: inline-block; font-size: 11px; vertical-align: super; line-height: 1;
+    color: var(--link); cursor: pointer; padding: 0 2px; font-weight: 600;
+    text-decoration: none; border-bottom: 1px dashed var(--link);
+    margin: 0 1px;
+  }
+  .answer .ref:hover { background: var(--accent-soft); border-radius: 3px; }
+
+  .err { color: #d32f2f; font-size: 14px; white-space: pre-wrap; }
+
+  .refs-title { font-size: 14px; font-weight: 600; margin: 18px 0 10px; color: var(--text); }
+  .ref-item {
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
+    margin-bottom: 8px; font-size: 13px; background: var(--code-bg);
+  }
+  .ref-item .src { font-weight: 600; color: var(--accent); margin-bottom: 4px; }
+  .ref-item .meta { color: var(--sub); font-size: 12px; margin-bottom: 6px; }
+  .ref-item .snippet { color: var(--text); font-size: 13px; white-space: pre-wrap; }
+
+  .loading { color: var(--sub); font-size: 14px; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--line);
+    border-top-color: var(--accent); border-radius:50%; animation: s .7s linear infinite;
+    vertical-align:-2px; margin-right:6px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>银行年报问答</h1>
+    <p>42 份 A 股银行年报 · 双路检索（BM25 + 向量）· DeepSeek 生成 · 答案每句带出处</p>
+  </header>
+
+  <div class="searchbar">
+    <input id="q" type="text" placeholder="例如：招商银行2024年不良贷款率是多少？"
+           autocomplete="off" autofocus>
+    <button id="ask">提问</button>
+  </div>
+  <div class="hint">支持公司名、年份识别；回答里的 [n] 角标点击可查看原文出处。</div>
+  <div class="status" id="status"></div>
+  <div id="result"></div>
+</div>
+
+<script>
+const q = document.getElementById('q');
+const ask = document.getElementById('ask');
+const statusEl = document.getElementById('status');
+const result = document.getElementById('result');
+
+function askFn() {
+  const query = q.value.trim();
+  if (!query) return;
+  ask.disabled = true;
+  statusEl.innerHTML = '<span class="spin"></span>检索 + 生成中，请稍候…';
+  result.innerHTML = '';
+
+  fetch('/api/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+  })
+    .then(r => r.json())
+    .then(data => {
+      statusEl.textContent = '';
+      ask.disabled = false;
+      render(data);
+    })
+    .catch(e => {
+      statusEl.textContent = '';
+      ask.disabled = false;
+      result.innerHTML = '<div class="card"><div class="err">请求失败：' + e + '</div></div>';
+    });
+}
+
+function render(data) {
+  let html = '<div class="card">';
+  html += '<div class="q-label">问题</div>';
+  html += '<div class="q-text">' + escapeHtml(data.query) + '</div>';
+
+  if (data.error) {
+    html += '<div class="err">' + escapeHtml(data.error) + '</div>';
+  } else {
+    const answer = data.answer || '';
+    // 把 [n] 角标转成可点击，并支持 [n,m] 多引用
+    const ansHtml = escapeHtml(answer).replace(
+      /\[(\d+(?:,\d+)*)\]/g,
+      (m, nums) => nums.split(',').map(n =>
+        '<a class="ref" data-no="' + n + '" href="javascript:void(0)">[' + n + ']</a>'
+      ).join('')
+    );
+    html += '<div class="answer">' + ansHtml + '</div>';
+
+    if (data.refs && data.refs.length) {
+      html += '<div class="refs-title">出处（' + data.refs.length + ' 块）</div>';
+      data.refs.forEach(r => {
+        const loc = r.pdf_page === r.pdf_page_end
+          ? '第' + r.pdf_page + '页'
+          : '第' + r.pdf_page + '-' + r.pdf_page_end + '页';
+        html += '<div class="ref-item" id="ref-' + r.no + '">'
+          + '<div class="src">[' + r.no + '] ' + escapeHtml(r.company) + r.year + ' 年年报</div>'
+          + '<div class="meta">' + escapeHtml(loc
+              + (r.section ? ' · ' + r.section : '')
+              + (r.table_caption ? ' · ' + r.table_caption : '')
+              + ' · ' + r.kind) + '</div>'
+          + '<div class="snippet">' + escapeHtml(r.snippet || '') + '</div>'
+          + '</div>';
+      });
+    }
+    const c = data.ctx || {};
+    const ent = [];
+    if (c.companies && c.companies.length) ent.push(c.companies.join('/'));
+    if (c.years && c.years.length) ent.push(c.years.join('/'));
+    html += '<div class="hint" style="margin:10px 0 0">识别实体：'
+      + (ent.length ? escapeHtml(ent.join(' ')) : '无（全库检索）')
+      + ' · 候选 ' + (c.filtered != null ? c.filtered : '?') + ' 块 · 耗时 ' + data.elapsed + 's</div>';
+  }
+  html += '</div>';
+  result.innerHTML = html;
+
+  // 点击角标滚动到对应出处
+  result.querySelectorAll('.ref').forEach(a => {
+    a.addEventListener('click', () => {
+      const el = document.getElementById('ref-' + a.dataset.no);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.style.outline = '2px solid var(--accent)';
+        setTimeout(() => el.style.outline = '', 1500);
+      }
+    });
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+ask.addEventListener('click', askFn);
+q.addEventListener('keydown', e => { if (e.key === 'Enter') askFn(); });
+
+// 支持 ?q=问题 参数：加载后自动查询（用于截图/演示）
+(function () {
+  const m = location.search.match(/[?&]q=([^&]+)/);
+  if (m) {
+    const qq = decodeURIComponent(m[1]);
+    q.value = qq;
+    askFn();
+  }
+})();
+</script>
+</body>
+</html>
