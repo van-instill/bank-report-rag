@@ -26,8 +26,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# 财报 PDF（体积大，写清下载脚本即可，不进仓库）
+# 财报 PDF（体积大，写清下载脚本即可，不进仓库；脚本见 download_reports.py）
 *.pdf
+# 例外：一页结论随仓库提交，老师不必另开附件
+!docs/一页结论.pdf
 
 # 截图时的浏览器临时 profile
 screenshots/edge_profile*/

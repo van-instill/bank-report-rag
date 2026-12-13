@@ -1,11 +1,16 @@
 # 作业A · 银行年报问答知识库
 
-14 家 A 股银行 × 3 年（2023/2024/2025）年报全文 = 42 份 PDF
+14 家 A 股银行 × 3 年（2023/2024/2025）年报全文 = 42 份 PDF · 23,173 个检索块 · BM25 + 向量双索引 · 答案带出处
+
+![问答页：招商银行不良贷款率，答案带 [1][3][6] 角标，右侧列出 8 个召回块的公司/页码/章节](screenshots/qa_answer.png)
+
+> 一页结论：[`docs/一页结论.pdf`](docs/一页结论.pdf)（1 页）· 10 题逐题记录：[`data/eval_report.md`](data/eval_report.md) · 各步验收输出：[`运行结果.md`](运行结果.md)
 
 ## 目录
 
 ```
 assignment-A/
+├── download_reports.py # 第零步：从巨潮批量下载 42 份年报 PDF（财报不进仓库）
 ├── extract/
 │   ├── extract.py     # 第一步：PDF → 结构化文本（文字+表格+页码/章节标签）
 │   └── verify.py      # 第一步验收：文字完整性 / 主表核验 / 可疑行标记
@@ -23,6 +28,7 @@ assignment-A/
 │   ├── server.py      # 第四步：问答后端（检索 + DeepSeek 生成，零新增依赖）
 │   ├── eval.py        # 第五步：10 题评估脚本
 │   └── web/index.html # 问答页前端（答案角标可点回原文）
+├── docs/              # 五步说明 + 一页结论（提交给课程的同款 PDF）
 ├── models/            # BGE 模型（96MB，gitignore，用 download_model.py 拉取）
 ├── data/
 │   ├── raw/           # 输出：每份年报一个 jsonl，一行一页
@@ -30,7 +36,9 @@ assignment-A/
 │   ├── index/         # 输出：bm25.npz / vectors.npy / chunks_meta.jsonl / index_meta.json
 │   ├── eval_result.json  # 输出：10 题评估原始结果
 │   └── eval_report.md    # 输出：10 题评估报告
-└── requirements.txt
+├── screenshots/       # 问答页截图（qa_answer.png 带答案与出处）
+├── requirements.txt
+└── 运行结果.md         # 三步验收的最终输出（42 份全量）
 ```
 
 ## 安装
@@ -44,6 +52,30 @@ python -m venv .venv
 # 加前缀 CODEBUDDY_SAFE_DELETE_ENABLED=0 再装。
 .venv/Scripts/pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
+
+## 第零步：下载年报（财报 PDF 不进仓库）
+
+42 份 PDF 约 400MB，按作业要求不传进仓库，用脚本现取。数据源是**巨潮资讯网**
+（cninfo.com.cn）的公开检索接口，无需登录、无需 key；先 `topSearch` 拿 `orgId`，
+再按 `category=年度报告` 查公告，取正文 PDF（排除「摘要 / 英文版 / 更正 / H股公告」）。
+
+```bash
+python download_reports.py --dry-run          # 只列出将下载的 42 份（含公告标题与大小）
+python download_reports.py --one 招商银行      # 先试一家
+python download_reports.py                    # 全量
+```
+
+落盘结构与 `extract.py` 期望的完全一致（`--out` 默认 `../银行年报`）：
+
+```
+银行年报/招商银行600036.SH/招商银行600036.SH-2024年年度报告.pdf
+```
+
+幂等：已存在且大小与公告声明值相差 5% 以内的直接跳过，可反复运行续传；
+新文件先写 `.part` 再改名，中断不会留下半个 PDF。
+
+**为什么是这 14 家**：六大行（工/农/中/建/邮储/交）+ 股份行（招商/中信/民生/光大/浙商/兴业）
++ 城商行（江苏/厦门），A 股纯中文单栏版式，文字层完整、无需 OCR。
 
 ## 第一步：提取（先小样本验证，再全量）
 
@@ -96,7 +128,7 @@ python verify_chunks.py
 ```
 
 **向量化时用 `embed_text`**（公司名+年份+章节+页码+表名 已拼在正文前），
-展示和喂模型时用 `text`。详见 `../第二步_切块说明.md`。
+展示和喂模型时用 `text`。详见 [`docs/第二步_切块说明.md`](docs/第二步_切块说明.md)。
 
 关键取舍：
 
@@ -221,7 +253,8 @@ python qa/server.py                 # 启动服务，浏览器打开 http://127.
 python qa/eval.py                   # 需服务已启动，输出 data/eval_result.json + eval_report.md
 ```
 
-结果 **7 对 3 错**，详见 `../第五步_评估说明.md` 与 `../第五步_一页结论.pdf`：
+结果 **7 对 3 错**，详见 [`docs/第五步_评估说明.md`](docs/第五步_评估说明.md) 与
+[`docs/一页结论.pdf`](docs/一页结论.pdf)（提交给课程的同一份一页结论）：
 
 | 类型 | 表现 |
 |---|---|
